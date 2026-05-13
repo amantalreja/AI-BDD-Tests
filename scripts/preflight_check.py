@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 EXPECTED_CONDA_ENV = "aws-strands-bdd"
-REQUIRED_IMPORTS = ("anthropic", "strands", "jira", "pytest_bdd")
-REQUIRED_ENV_VARS = (
-    "ANTHROPIC_API_KEY",
+COMMON_REQUIRED_IMPORTS = ("strands", "jira", "pytest_bdd", "boto3")
+ANTHROPIC_REQUIRED_IMPORTS = ("anthropic",)
+COMMON_REQUIRED_ENV_VARS = (
     "JIRA_SERVER_URL",
     "JIRA_EMAIL",
     "JIRA_API_KEY",
@@ -72,7 +72,11 @@ def _check_conda_env(strict: bool) -> tuple[list[str], list[str]]:
 
 def _check_imports() -> list[str]:
     errors: list[str] = []
-    for module_name in REQUIRED_IMPORTS:
+    provider = os.getenv("LLM_PROVIDER", "bedrock").strip().lower()
+    required_imports = list(COMMON_REQUIRED_IMPORTS)
+    if provider == "anthropic":
+        required_imports.extend(ANTHROPIC_REQUIRED_IMPORTS)
+    for module_name in required_imports:
         try:
             __import__(module_name)
         except Exception as exc:  # pragma: no cover - runtime environment check
@@ -81,7 +85,11 @@ def _check_imports() -> list[str]:
 
 
 def _check_env_vars() -> list[str]:
-    missing = [name for name in REQUIRED_ENV_VARS if not os.getenv(name)]
+    provider = os.getenv("LLM_PROVIDER", "bedrock").strip().lower()
+    required_env_vars = list(COMMON_REQUIRED_ENV_VARS)
+    if provider == "anthropic":
+        required_env_vars.append("ANTHROPIC_API_KEY")
+    missing = [name for name in required_env_vars if not os.getenv(name)]
     if not missing:
         return []
     return [f"Missing required environment variable: {name}" for name in missing]
@@ -104,6 +112,7 @@ def main() -> int:
     print(f"Python executable: {sys.executable}")
     print(f"Python version   : {sys.version.split()[0]}")
     print(f"Conda env        : {os.getenv('CONDA_DEFAULT_ENV', '<none>')}")
+    print(f"LLM provider     : {os.getenv('LLM_PROVIDER', 'bedrock')}")
 
     errors: list[str] = []
     warnings: list[str] = []
@@ -125,7 +134,10 @@ def main() -> int:
         return 1
 
     print("\nPreflight PASSED")
-    print("Runtime looks consistent. You can run: python main_orchestrator.py")
+    print(
+        "Runtime looks consistent. You can run: "
+        "python main_orchestrator.py --deploy-manifest <path-to-manifest.json>"
+    )
     return 0
 
 

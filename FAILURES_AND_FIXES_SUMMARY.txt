@@ -1,0 +1,179 @@
+AWS Strands Cloud QA Pipeline
+Major Failure Summary, Root Causes, and Fixes
+Last Updated: 2026-05-09
+
+1) Module import/dependency failures (`ModuleNotFoundError: anthropic`)
+Reason:
+- Different terminals were using different Python interpreters/environments.
+- Dependencies were installed in one interpreter but run from another.
+
+What we changed:
+- Standardized runtime toward project-native interpreter usage.
+- Updated scripts to prefer local `.venv` Python automatically.
+- Added/strengthened preflight checks for required modules and env vars.
+
+
+2) Jira fetch/create failures (404, permission visibility, project/key mismatch)
+Reason:
+- Issue/project did not exist, wrong key was targeted, or account/token lacked visibility.
+- Early runs attempted strict issue fetch on unavailable keys.
+
+What we changed:
+- Enforced fail-fast Jira behavior (no silent bank-account mock fallback).
+- Added explicit mock-mode path for local/testing use.
+- Improved contract-gate errors and default issue handling behavior.
+
+
+3) Shell script failures and brittle run automation
+Reason:
+- Script syntax issues and fragile error-handling in runner flow.
+
+What we changed:
+- Repaired `scripts/run_kan13.sh` syntax and validated with `bash -n`.
+- Hardened run folder creation, summary writing, and failure-path behavior.
+- Improved logging and artifact output consistency.
+
+
+4) Perceived “stuck” runs during orchestration
+Reason:
+- Long LLM/tool phases produced limited visible output.
+- Repeated model fallback lines looked like hangs.
+
+What we changed:
+- Enabled unbuffered Python output in run scripts.
+- Added explicit orchestrator stage logs and progress markers.
+- Reused a shared model instance to reduce noisy repeated initialization/fallback chatter.
+
+
+5) False-negative scenario gate failures (matrix check too brittle)
+Reason:
+- Deterministic matrix gate used strict literal token checks that missed valid phrasing variations.
+
+What we changed:
+- Added tolerant token aliases and synonym-aware matrix matching.
+- Examples fixed:
+  - `before` vs `without`
+  - lifecycle/timestamp phrasing vs `created_at`/`updated_at`
+  - `/jobs` wording variants for list-jobs checks
+
+
+6) Good PO output overwritten too early by deterministic fallback
+Reason:
+- Orchestrator forced deterministic fallback immediately when matrix gaps were detected.
+- This discarded high-quality PO output prematurely.
+
+What we changed:
+- Changed control flow to prioritize PO correction loops first.
+- Deterministic fallback is now true last resort, not first reaction.
+
+
+7) Step-definition mismatch failures (`StepDefinitionNotFoundError`)
+Reason:
+- QA max-token fallback generated step definitions that no longer matched the latest feature text.
+
+What we changed:
+- On QA fallback, orchestrator now writes a matched deterministic pair:
+  - feature file
+  - step-definition file
+- This prevents feature/step drift and missing-step failures.
+
+
+8) Incorrect failure attribution (`infra_config_issue` vs test-code issue)
+Reason:
+- Status wait timeouts were sometimes labeled as infra defects even when test logic/timing was the actual cause.
+
+What we changed:
+- Updated failure classification to map status-wait timeout patterns to `test_code_issue`.
+- Improved debugging signal quality and retry routing logic.
+
+
+9) Transient-state timing failures in cloud lifecycle (`QUEUED`/`PROCESSING`)
+Reason:
+- Fallback tests assumed transient states are always observable.
+- In fast stacks, jobs can quickly move to `COMPLETED`, so intermediate state polling times out.
+
+What we changed:
+- Relaxed fallback lifecycle assertions:
+  - Accept later terminal states when evidence timestamps prove intermediate states occurred.
+  - Use `queued_at` / `processing_started_at` as deterministic lifecycle evidence.
+- This removed false negatives in fast-processing environments.
+
+
+10) QA max-token pressure in large cloud-context prompts
+Reason:
+- Context-heavy prompts occasionally exceeded token limits.
+
+What we changed:
+- Added compressed retry prompts.
+- Kept deterministic fallback path for continuity.
+- Preserved evidence + metrics so fallback runs are diagnosable.
+
+
+Current Outcome
+- Pipeline now reliably reaches BA -> PO -> coverage eval -> QA -> pytest execution.
+- Run artifacts and metrics persist consistently per run:
+  - `run_history/<run_id>/...`
+  - `run_stats/<timestamp>/...`
+- Focused smoke verification on previously failing lifecycle/data-integrity cases now passes.
+
+
+Residual Risks (Expected in production-like orchestration)
+- External model overload/availability can still introduce retries.
+- Token pressure can still trigger fallback in rare long-context runs.
+- These are operational variability factors, not fundamental architecture blockers.
+
+
+Current Open Issues (As of Latest Runs)
+1) PO iteration instability can still regress features:
+- Even after improvements, PO-generated features may drift across retries and
+  can still cause matrix/evaluator disagreement if wording changes too much.
+
+2) Deterministic matrix + LLM evaluator can disagree:
+- The matrix check may pass while evaluator fails (or vice versa), creating
+  false fail-gates and extra retries.
+
+3) QA generation still has occasional max-token fallback:
+- When QA falls back, tests are valid but less architecture-specific than ideal.
+- This reduces precision of cloud behavior verification on some runs.
+
+4) Cloud lifecycle timing remains sensitive:
+- Very fast transitions (QUEUED/PROCESSING) can still create flaky assertions in
+  generated tests if timestamp-based safeguards are not used consistently.
+
+5) Failure classification is better but not perfect:
+- Some platform/test-boundary errors still need finer classification to avoid
+  stopping too early or retrying the wrong stage.
+
+
+What Should Have Been Done Better From The Start (Retrospective)
+1) Lock a deterministic baseline feature/test template first:
+- We should have started with a stable, hand-validated cloud feature + step
+  template and only then layered agent generation on top.
+
+2) Build contract tests before full agent orchestration:
+- We should have verified API response shapes, DynamoDB schema fields, and S3
+  key conventions with direct deterministic tests first.
+
+3) Define strict gating semantics early:
+- Matrix gate and evaluator should have had aligned pass/fail rules from day one
+  to avoid conflicting judgments and rework loops.
+
+4) Enforce a single runtime environment from day one:
+- The interpreter/env drift issue consumed time that should have been eliminated
+  up front via one canonical runner and preflight gate.
+
+5) Add transient-state lifecycle strategy up front:
+- QUEUED/PROCESSING should have been modeled as timestamp-evidenced states
+  rather than strict observable statuses from the beginning.
+
+6) Cap prompt size and tool context aggressively from day one:
+- Early prompt design should have included strict budget limits and staged
+  context loading to reduce token failures and fallback frequency.
+
+7) Separate “generation quality” from “stack health” in reports early:
+- We should have reported two independent statuses per run:
+  (a) artifact quality gate, and (b) cloud execution health gate.
+
+8) Add golden regression fixtures for orchestrator loops:
+- A small suite of canned BA/PO/QA outputs should have been used to prevent
+  regressions in fallback logic, matrix checks, and retry flow control.

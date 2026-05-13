@@ -1,6 +1,44 @@
+# Local secrets and deployment-specific files
 .env
+.env.*
+!.env.example
+deploy_manifest.json
+deploy_manifest.*.json
+!deploy_manifest.example.json
+
+# Python environments and caches
 .venv/
+venv/
+env/
 __pycache__/
+*.py[cod]
+*$py.class
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+
+# Test, coverage, and run artifacts
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.log
+*.junit.xml
+run_history/
+run_stats/
+
+# Generated test outputs; keep directory placeholders and reusable replay harness.
+tests/generated_bdd/features/*
+!tests/generated_bdd/features/.gitkeep
+!tests/generated_bdd/features/oracle_fixture_replay.feature
+tests/generated_bdd/step_defs/*
+!tests/generated_bdd/step_defs/.gitkeep
+!tests/generated_bdd/step_defs/test_oracle_fixture_replay.py
+tests/generated_code_coverage/*
+!tests/generated_code_coverage/.gitkeep
+
+# JavaScript artifacts are not required for this Python project.
 node_modules/
-*.pyc
+package.json
+package-lock.json

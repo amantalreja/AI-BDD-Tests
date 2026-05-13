@@ -1,573 +1,321 @@
-AWS Strands Multi-Agent QA Pipeline
-Comprehensive System Summary
-Last Updated: 2026-05-06
-
-Maintenance Update (2026-05-06):
-
-- Resolved startup dependency failure: ModuleNotFoundError: No module named 'anthropic'.
-- Installed project dependencies in local virtual environment from requirements.txt.
-- Active environment: .venv at /Users/amantalreja/Desktop/AVM Projects/AWS Strands and BDD testing/.venv/bin/python.
-- Activation command: source .venv/bin/activate
-- Run command after activation: python3 main_orchestrator.py
+AWS Strands Multi-Agent Cloud BDD Pipeline
+Depthful System Summary (KAN-13 Architecture Testing)
+Last Updated: 2026-05-09
 
 ====================================================================
 1) EXECUTIVE SUMMARY
 ====================================================================
 
-This project implements an autonomous multi-agent QA pipeline that:
+This project is a production-oriented, multi-agent QA orchestrator that converts
+Jira requirements into executable cloud architecture tests.
 
-1. Reads requirements from Jira (or uses a mock fallback when Jira is not reachable).
-2. Converts requirements into a BDD Gherkin feature file.
-3. Converts that feature file into pytest-bdd step definitions.
-4. Executes tests automatically using pytest.
-5. Uses a retry loop to self-correct generated tests when failures occur.
-6. Distinguishes between test-generation issues and potential real application bugs.
+Current target flow:
+- Jira issue KAN-13
+- GitHub repo: https://github.com/amantalreja/fannie-aws-project
+- Real AWS architecture validation:
+  API Gateway + Lambda APIs + SQS worker + S3 + DynamoDB (+ Glue context)
 
-The project is organized with clear separation of concerns:
-
-- Application code under test lives in app/.
-- Jira access tools are isolated in src/jira/.
-- Reusable tools (file writing and terminal execution) are in src/tools/.
-- Specialized agent definitions are in src/agents/.
-- Supervisor orchestration and feedback loop live in main_orchestrator.py.
-- Generated artifacts are written under tests/features and tests/step_defs.
-
-Current status:
-
-- The pipeline runs end-to-end.
-- The latest run reached passing state with generated tests for bank account behavior.
-- The pipeline performs self-correction when initial test execution fails.
-- Local Python environment and Anthropic dependency path are now configured and installed.
+Core value:
+- It does not stop at writing test text.
+- It generates BDD artifacts, writes pytest-bdd cloud tests, runs them, classifies
+  failures, and stores traceable run evidence.
 
 
 ====================================================================
-2) PROJECT OBJECTIVE
+2) WHAT THIS SYSTEM ACTUALLY DOES (END-TO-END)
 ====================================================================
 
-Primary objective:
+The orchestrator performs a deterministic sequence:
 
-Build a deterministic and autonomous QA workflow using Strands agents so that
-requirements can be transformed into executable tests with minimal manual effort.
+1. Contract Gate
+   - Validates Jira ticket access.
+   - Clones/updates target GitHub repo and checks out requested ref.
+   - Loads deploy manifest and verifies required cloud contract fields.
 
-Secondary objectives:
+2. Requirement Structuring (BA Agent)
+   - Reads messy ticket language.
+   - Outputs strict JSON requirements:
+     {"requirements":[{"id":1,"desc":"..."}]}
 
-- Ensure traceability from Jira acceptance criteria to executable scenarios.
-- Enforce strict tool boundaries for safer agent behavior.
-- Detect and classify failures to route fixes to the right specialist agent.
-- Stop retrying after bounded attempts and surface meaningful terminal outcomes.
+3. Scenario Authoring (PO Agent)
+   - Converts structured requirements into Gherkin scenarios.
+   - Enforces cloud lifecycle coverage:
+     upload init, file upload, start job, status, worker progression, results,
+     negative paths, and data integrity checks.
 
+4. Coverage Evaluation (Evaluator Agent + Matrix Gate)
+   - LLM evaluator checks positive/negative/edge/asynchronous coverage.
+   - Deterministic matrix gate checks that required KAN-13 scenario categories
+     are present.
 
-====================================================================
-3) ARCHITECTURE OVERVIEW
-====================================================================
+5. Test Generation (QA Agent)
+   - Uses target repo context and deploy manifest to write pytest-bdd cloud tests.
+   - Writes step definitions under tests/step_defs with @pytest.mark.cloud.
+   - Integrates cloud evidence capture into test flow.
 
-Top-level flow:
+6. Execution (Execution Agent / Tool Fallback)
+   - Runs pytest -m cloud.
+   - Parses logs and determines pass/fail deterministically.
 
-1. Supervisor initializes agents and tools.
-2. Jira ticket details are fetched.
-3. Product Owner (PO) agent writes .feature file.
-4. Supervisor verifies scenario-count traceability.
-5. QA agent writes pytest-bdd step definitions.
-6. Execution agent runs pytest.
-7. Supervisor evaluates logs.
-8. On failure, supervisor routes feedback to PO or QA agent.
-9. Loop repeats up to MAX_RETRIES.
-10. Supervisor exits with deterministic status code.
+7. Failure Attribution + Retry Policy
+   - test_code_issue: route back to QA agent and retry.
+   - infra_config_issue / permission_issue / runtime_bug:
+     fail fast as platform/system defects.
 
-Agent roles:
-
-- Supervisor Agent:
-  Orchestrates end-to-end process and loop control.
-
-- PO Agent:
-  Converts acceptance criteria to valid Gherkin only.
-
-- QA Agent:
-  Converts Gherkin and target code behavior into pytest-bdd step definitions.
-
-- Execution Agent:
-  Runs pytest and returns logs/return code. Does not write code.
-
-Core design pattern:
-
-- Hierarchical specialist delegation with deterministic guardrails.
+8. Run Artifact Persistence
+   - Saves feature file, step file, metrics JSON, and cloud evidence
+     under run_history/<run_id>/.
 
 
 ====================================================================
-4) FOLDER AND FILE RESPONSIBILITIES
+3) ARCHITECTURE MODEL AND AGENT RESPONSIBILITIES
 ====================================================================
 
-app/
+Supervisor / Orchestrator (main_orchestrator.py):
+- Owns run lifecycle, guardrails, retries, and failure classification.
+- Coordinates all agents and tools.
+- Enforces required input contracts.
 
-- app/target_code.py
-  Contains BankAccount business logic used as test target.
+BA Agent (src/agents/ba_agent.py):
+- Converts noisy Jira language into normalized, testable requirement list.
 
-- app/__init__.py
-  Marks app as a package.
+PO Agent (src/agents/po_agent.py):
+- Produces valid Gherkin with cloud behavior emphasis.
+- Covers positive, negative, edge, and async lifecycle cases.
 
-src/config.py
+QA Agent (src/agents/qa_agent.py):
+- Produces pytest-bdd cloud integration steps from feature + repo + manifest.
+- Uses target-repo tools and cloud integration tools.
 
-- Central LLM construction logic.
-- Loads environment variables via dotenv.
-- Builds Anthropic model instance.
-- Resolves unavailable model IDs with fallback behavior.
-
-src/jira/create_ticket.py
-
-- create_mock_ticket(summary, description)
-  Creates Jira issue when Jira is reachable; otherwise returns mock payload.
-
-src/jira/get_ticket.py
-
-- get_ticket_details(issue_id)
-  Fetches Jira issue fields and normalizes acceptance criteria.
-  Falls back to mock ticket if Jira retrieval fails.
-
-src/tools/file_writer.py
-
-- write_test_file(filepath, content)
-  Strict writer tool.
-  Restricts writes to tests/ subtree only.
-
-src/tools/terminal_runner.py
-
-- run_pytest(command="pytest -v tests/")
-  Executes pytest in project root via subprocess.
-  Returns command, returncode, stdout, stderr.
-
-src/agents/po_agent.py
-
-- build_po_agent()
-  Builds PO specialization with write_test_file tool.
-
-src/agents/qa_agent.py
-
-- build_qa_agent()
-  Builds QA specialization with write_test_file tool.
-
-src/agents/exec_agent.py
-
-- build_exec_agent()
-  Builds execution specialization with run_pytest tool.
-
-main_orchestrator.py
-
-- Full supervisor loop and state machine.
-- Traceability check, retry handling, failure classification, and terminal exit codes.
-
-tests/features/generated.feature
-
-- Generated Gherkin scenarios from current acceptance criteria.
-
-tests/step_defs/test_generated.py
-
-- Generated pytest-bdd glue code and step implementations.
-
-requirements.txt
-
-- Dependencies for Strands, Anthropic provider support, Jira SDK, pytest, pytest-bdd.
-
-.env
-
-- Runtime configuration for model provider and Jira credentials.
+Execution Agent (src/agents/exec_agent.py):
+- Runs pytest commands only, returns raw logs.
 
 
 ====================================================================
-5) APPLICATION CODE UNDER TEST (BANKACCOUNT)
+4) CLOUD CONTRACTS: WHAT MUST EXIST BEFORE RUNNING
 ====================================================================
 
-Class: BankAccount
+The deploy manifest is mandatory and must include all required keys:
 
-Methods:
+- account_id
+- region
+- stack_name
+- commit_sha
+- api_base_url
+- input_bucket
+- output_bucket
+- risk_job_table
+- result_index_table
+- processing_queue_url
+- glue_database
+- glue_raw_table
+- glue_crawler_name
 
-1. __init__(starting_balance: float = 0.0)
-   - Validates starting balance is not negative.
-   - Stores balance internally as float.
-   - Raises ValueError on invalid initial value.
-
-2. deposit(amount: float) -> float
-   - Requires amount > 0.
-   - Adds amount to current balance.
-   - Returns updated balance.
-   - Raises ValueError for non-positive amount.
-
-3. withdraw(amount: float) -> float
-   - Requires amount > 0.
-   - Requires sufficient funds.
-   - Deducts amount and returns updated balance.
-   - Raises ValueError on non-positive amount or insufficient funds.
-
-4. get_balance() -> float
-   - Returns current balance.
-
-Behavioral coverage expected by generated tests:
-
-- Account creation with starting balance.
-- Deposit increases balance.
-- Withdraw decreases balance when funds are sufficient.
-- Withdraw raises on insufficient funds.
-- get_balance returns current value.
+Purpose:
+- This is the handshake between deployed infrastructure and test generation.
+- If missing/invalid, orchestrator fails fast before any LLM/test work.
 
 
 ====================================================================
-6) DETAILED ORCHESTRATOR LOGIC
+5) TOOLS ADDED FOR CLOUD VALIDATION
 ====================================================================
 
-File: main_orchestrator.py
+Cloud integration tools (src/tools/cloud_integration.py):
+- invoke_http_endpoint
+- s3_head_object
+- s3_list_prefix
+- dynamodb_get_item
+- dynamodb_query_job_results
 
-Important constants:
+Target repo tools (src/tools/target_repo_search.py):
+- list_target_repo_directory
+- read_target_repo_file
 
-- FEATURE_PATH: tests/features/generated.feature
-- STEP_DEF_PATH: tests/step_defs/test_generated.py
-- MAX_RETRIES: 3
-- DEFAULT_ISSUE_ID: TESTING-1
-- DEFAULT_TRIGGER_MESSAGE: startup trigger text
-
-Key helper functions:
-
-1. _extract_text(result)
-   - Converts any agent/tool result to string for downstream parsing and logging.
-
-2. _scenario_count(feature_text)
-   - Counts number of "Scenario:" entries.
-   - Used for traceability validation.
-
-3. _has_nonzero_failures(logs)
-   - Detects non-zero failed/error counts and non-zero return code hints.
-   - Reduces false positives from naive keyword matching.
-
-4. _is_successful_pytest(logs)
-   - Detects success via returncode=0 or positive passed count, provided no non-zero failures.
-
-5. _classify_failure(logs)
-   - Routes error types:
-     - syntax/import/module -> qa_fix
-     - gherkin/step mismatch -> po_fix
-     - assertionerror -> true_bug
-     - non-zero failures -> qa_fix
-     - otherwise unknown
-
-6. _ensure_pytest_log_shape(logs)
-   - Checks for presence of status markers (passed/failed/error).
-   - Guards against non-execution or malformed execution responses.
-
-7. _read_ticket(issue_id)
-   - Calls Jira retrieval tool function.
-
-8. _extract_ac_lines(ticket)
-   - Normalizes acceptance criteria list from ticket payload.
-
-9. _build_supervisor()
-   - Creates supervisor agent with Jira tools attached.
-
-Main run flow:
-
-1. Build all agents.
-2. Optional supervisor trigger invocation.
-   - Trigger failure is non-fatal and pipeline continues.
-3. Fetch Jira ticket details.
-4. Validate acceptance criteria presence.
-5. Prompt PO agent to create feature file.
-6. Verify generated feature file exists.
-7. Run traceability check: AC bullets == Scenario count.
-8. Read app/target_code.py and feature content.
-9. Prompt QA agent to create step definitions.
-10. Verify generated test file exists.
-11. Loop over test execution attempts:
-    - Execute pytest via execution agent.
-    - Validate log shape.
-    - Detect successful pass and exit 0.
-    - Classify failure and route:
-      - qa_fix: ask QA agent to repair tests.
-      - po_fix: ask PO agent to adjust Gherkin, then regenerate tests.
-      - true_bug: terminate with bug-found signal.
-      - unknown: attempt generic QA hardening.
-12. Exit with deterministic status code when max retries exhausted.
-
-Exit behavior:
-
-- 0: tests passed.
-- 1: retries exhausted or unresolved failure.
-- 2: missing/invalid pytest execution signal.
-- 3: likely true application bug (assertion mismatch against expectations).
+These tools allow the QA layer to:
+- Test API contracts directly.
+- Verify output object existence in S3.
+- Verify result rows/status metadata in DynamoDB.
+- Read target codebase context without embedding the entire repo in prompt text.
 
 
 ====================================================================
-7) TOOLING AND GUARDRAILS
+6) KAN-13 TEST MATRIX ENFORCED
 ====================================================================
 
-file_writer guardrail:
+The pipeline enforces coverage for these architecture behaviors:
 
-- Rejects writes outside tests/ directory.
-- Prevents agents from modifying arbitrary files.
+1. Upload init success.
+2. Upload file success.
+3. Start job success.
+4. Worker lifecycle progression.
+5. Results + summary retrieval.
+6. Job status lifecycle timestamps.
+7. List jobs includes recent run.
+8. Negative: start before upload.
+9. Negative: unknown job id.
+10. Data integrity checks across S3 + DynamoDB.
 
-terminal_runner behavior:
-
-- Runs pytest in fixed project root context.
-- Returns structured process outputs.
-- Does not enforce command allow-list currently (potential improvement).
-
-Agent prompt guardrails:
-
-- PO limited to Gherkin generation.
-- QA limited to test generation/fixes.
-- Exec limited to test execution and result return.
-
-Current reality:
-
-- Agents may still include verbose prose despite concise prompt intent.
-- Orchestrator still works because it parses key signals robustly.
+If matrix coverage is missing:
+- Orchestrator performs correction retries.
+- If still unstable, it can use deterministic fallback feature content.
 
 
 ====================================================================
-8) LLM PROVIDER CONFIGURATION
+7) FAILURE ATTRIBUTION LOGIC
 ====================================================================
 
-Current provider path:
+Classification buckets:
 
-- Anthropic model via strands.models.anthropic.AnthropicModel.
+- test_code_issue
+  Example signals: syntax/import/name errors in generated tests.
+  Action: retry QA generation.
 
-Current behavior:
+- infra_config_issue
+  Example signals: endpoint connectivity issues, missing cloud resources,
+  miswired bucket/table references, timeouts to infrastructure endpoints.
+  Action: fail and report infrastructure/config defect.
 
-- Reads ANTHROPIC_API_KEY from env.
-- Reads ANTHROPIC_MODEL_ID from env.
-- If model unavailable, attempts fallback by listing models via Anthropic client.
+- permission_issue
+  Example signals: AccessDenied/unauthorized/forbidden/expired credentials.
+  Action: fail and report IAM/credential defect.
 
-Fallback order:
-
-1. ANTHROPIC_FALLBACK_MODEL_ID (if provided).
-2. claude-sonnet-4-6
-3. claude-sonnet-4-5-20250929
-4. claude-opus-4-7
-5. latest available model containing "sonnet"
-
-Why this exists:
-
-- Requested Claude 3.5 Sonnet ID may not exist in the current account/model catalog.
-- Fallback avoids hard runtime failure.
+- runtime_bug
+  Example signals: assertion mismatches when infra is reachable.
+  Action: fail and report likely implementation/logic defect in system behavior.
 
 
 ====================================================================
-9) JIRA INTEGRATION DETAILS
+8) DETERMINISM, RESILIENCE, AND TOKEN-SAFETY
 ====================================================================
 
-Credentials:
+The system includes reliability controls for agent limits:
 
-- JIRA_SERVER_URL
-- JIRA_EMAIL
-- JIRA_API_KEY
-- JIRA_PROJECT_KEY
+- Compressed retry prompts for MaxTokens conditions.
+- Deterministic fallback feature generation for cloud matrix coverage.
+- Deterministic fallback step-definition generation when QA generation is unstable.
+- Matched fallback pairing: when QA max-token fallback occurs, orchestrator now
+  rewrites a deterministic feature + step file pair together to prevent
+  StepDefinitionNotFound mismatches.
+- Tool-based execution fallback for test running if execution-agent output is unstable.
 
-Read path:
+Recent hardening:
+- Matrix gate token matching now accepts practical synonyms (for example:
+  lifecycle/timestamp/created_at/updated_at, list jobs wording variants,
+  before/without for pre-upload negative case).
+- Matrix gap handling now prefers PO correction loops before forcing deterministic
+  fallback content.
 
-- get_ticket_details(issue_id)
-  tries live Jira first, parses description-based acceptance criteria.
-  if failure, returns controlled mock payload for bank-account domain.
-
-Create path:
-
-- create_mock_ticket(summary, description)
-  tries to create real Jira issue.
-  if failure, returns mock metadata.
-
-Current caveat:
-
-- Acceptance criteria parsing assumes bullet formats in description.
-- If Jira field format differs (custom fields, rich text structure), parser may need adaptation.
+Why this matters:
+- LLMs can produce high quality but can intermittently fail under long contexts.
+- Deterministic fallback paths prevent total pipeline collapse.
 
 
 ====================================================================
-10) CURRENT TEST GENERATION OUTPUT
+9) RUN OUTPUTS AND OBSERVABILITY
 ====================================================================
 
-Generated feature:
+Each run can persist:
 
-- Five bank-account scenarios currently generated.
+- tests/features/<issue>_feature.feature
+- tests/step_defs/test_<issue>.py
+- run_history/<run_id>/metrics.json
+- run_history/<run_id>/cloud_evidence.json
+- run_history/latest_metrics.json
+- run_stats/<run_id>/deploy_manifest.json
+- run_stats/<run_id>/orchestrator.log
+- run_stats/<run_id>/summary.txt
+- run_stats/<run_id>/stats.json
+- run_stats/latest_stats.json
 
-Generated step definitions:
-
-- pytest-bdd scenarios() binding to generated.feature.
-- Given/When/Then for deposit, withdraw, insufficient funds, and balance retrieval.
-- Includes runtime import path workaround in generated file to ensure app import resolves.
-
-Execution outcome:
-
-- Pipeline currently reaches passing state.
-- Retry loop has demonstrated repair behavior (example: import path failure fixed on retry).
-
-
-====================================================================
-11) WHAT IS WORKING WELL
-====================================================================
-
-1. End-to-end automation works from single command.
-2. Strict file-write boundary protects non-test code from agent writes.
-3. Traceability check enforces AC-to-Scenario parity.
-4. Retry loop provides practical self-healing for common generation errors.
-5. Failure classification separates likely test issues from potential true app bugs.
-6. Model fallback makes runtime resilient to provider catalog changes.
-7. Deterministic exit codes support CI-style integration and external automation.
+Metrics typically include:
+- run_id, issue_id, repo/ref, commit SHA
+- coverage attempts and matrix gaps
+- execution attempts with parsed pass/fail/error counts
+- final status/exit code/error class
+- artifact pointers
 
 
 ====================================================================
-12) KNOWN GAPS AND RISKS
+10) RUNTIME COMMANDS
 ====================================================================
 
-1. Secret management risk:
-   Plaintext API credentials in .env are sensitive and should be rotated and secured.
+Preflight:
+  python scripts/preflight_check.py --allow-non-conda
 
-2. Prompt compliance variability:
-   Agents can still produce narrative-heavy responses despite concise instructions.
+Recommended one-command run:
+  ./scripts/run_kan13.sh
 
-3. Log parsing dependence:
-   Success/failure routing still depends on parsing text from agent responses.
-   Strict machine-only JSON parsing would be safer.
+Primary run:
+  python main_orchestrator.py \
+    --issue-id KAN-13 \
+    --target-repo-url https://github.com/amantalreja/fannie-aws-project \
+    --target-ref main \
+    --deploy-manifest /absolute/path/to/deploy_manifest.json
 
-4. Runtime import workaround:
-   Generated tests currently patch sys.path at runtime.
-   Better long-term fix is project packaging/path configuration.
+Optional:
+  --enable-trigger
 
-5. Jira parsing assumptions:
-   AC extraction logic may miss requirements if Jira formatting differs.
+Pytest marker model:
+- Cloud tests should run with @pytest.mark.cloud
+- Orchestrator executes via pytest -m cloud
 
-6. Supervisor trigger verbosity:
-   Trigger call can consume tokens and sometimes hit max token thresholds.
-   It is non-fatal now, but still noise.
-
-7. Mock fallback ambiguity:
-   If Jira fetch fails silently and mock is used, users might assume they are testing live ticket details.
-
-
-====================================================================
-13) RECOMMENDED IMPROVEMENTS (PRIORITIZED)
-====================================================================
-
-Priority 1: Security and operational safety
-
-1. Rotate all exposed keys immediately.
-2. Move secrets to secure store or environment injection in runtime only.
-3. Add secret scanning and .env template policy.
-
-Priority 2: Deterministic machine interface
-
-1. Enforce JSON-only outputs from all agents.
-2. Parse JSON with schema validation (pydantic) instead of free-text regex.
-3. Fail fast if output schema invalid.
-
-Priority 3: Python packaging hygiene
-
-1. Add pyproject.toml with package metadata.
-2. Use editable install for local module resolution.
-3. Remove sys.path manipulation from generated tests.
-
-Priority 4: Jira fidelity
-
-1. Add parser for Jira rich text/custom fields.
-2. Add explicit mode indicator in logs (jira vs mock) and optional fail-on-mock flag.
-3. Preserve AC IDs and field provenance for compliance traceability.
-
-Priority 5: Reliability and observability
-
-1. Add unit tests for orchestrator helper functions:
-   - _is_successful_pytest
-   - _classify_failure
-   - _extract_ac_lines
-2. Add structured run artifact output:
-   - final feature
-   - generated tests
-   - execution report JSON
-3. Add run IDs and timestamps for audit trail.
-
-Priority 6: Provider alignment and strategy
-
-1. Decide single provider strategy (Anthropic direct vs Bedrock path) for consistency.
-2. If Bedrock is required, implement dedicated Bedrock model class path and config profile.
+Target repo checkout cache location:
+- .cache/target_repos/fannie-aws-project
 
 
 ====================================================================
-14) SUGGESTED FUTURE EXTENSIONS
+11) SANDBOX ENVIRONMENT EXPLANATION (IMPORTANT)
 ====================================================================
 
-1. Multi-file test generation:
-   Generate per-feature test modules instead of single overwrite target.
+What "sandbox env" means here:
+- A dedicated non-production AWS environment (account/stage/stack) where these
+  tests can safely perform cloud operations.
 
-2. Regression memory:
-   Store known-fix patterns from previous failed runs.
+Why it is needed:
+- These tests can create/modify real cloud-side state (jobs/objects/statuses).
+- Running in production risks data contamination and operational side effects.
 
-3. Bug report emitter:
-   On true_bug classification, automatically create Jira defect with logs/tracebacks.
-
-4. Static code analysis phase:
-   Add lint/type-check stage before pytest execution.
-
-5. Policy engine:
-   Enforce maximum allowed agent edits and directory write policies at orchestration level.
-
-6. CI integration:
-   Return machine-readable summary file for CI dashboards.
+Recommended model:
+- Dedicated QA AWS account or isolated stage stack.
+- Run-scoped IDs/tokens for test data.
+- Restrict permissions to only required test paths/resources.
 
 
 ====================================================================
-15) READINESS VERDICT
+12) CURRENT STRENGTHS VS PREVIOUS VERSION
 ====================================================================
 
-Current readiness:
+Compared to the earlier local bank-account mode, this version is stronger because:
 
-- Ready for development use and iterative experimentation.
-- Not yet production-hardened.
-
-Reasoning:
-
-- Core autonomous behavior is functioning and test loop passes.
-- Deterministic loop and guardrails are present.
-- Remaining gaps are mostly around security, strict structured IO, and packaging robustness.
-
-If immediate practical goal is to run and demonstrate autonomous QA:
-
-- Yes, this project is operational.
-
-If goal is enterprise-grade production rollout:
-
-- Perform prioritized hardening items before relying on it for critical pipelines.
+- It validates real distributed architecture behavior instead of only local class logic.
+- It integrates GitHub source checkout and deployed-cloud contract gating.
+- It introduces explicit architecture-level scenario gates.
+- It separates test-code defects from platform defects.
+- It captures richer evidence for debugging cloud failures.
 
 
 ====================================================================
-16) QUICK START (OPERATIONAL)
+13) LIMITATIONS / KNOWN GAPS
 ====================================================================
 
-1. Ensure dependencies installed:
-   pip install -r requirements.txt
+- Frontend browser automation is not in v1 scope.
+  Current focus is backend+worker cloud E2E.
 
-1a. If using project-local virtual environment (recommended):
-   source .venv/bin/activate
-   pip install -r requirements.txt
+- Cloud run success depends on valid deploy manifest and reachable resources.
+  Placeholder/example manifests will fail at execution stage (as expected).
 
-2. Ensure .env is correctly configured:
-   - ANTHROPIC_API_KEY
-   - ANTHROPIC_MODEL_ID (or allow fallback)
-   - Jira credentials
+- LLM generation may still vary; deterministic fallbacks reduce but do not
+  eliminate variability.
 
-3. Run:
-   python3 main_orchestrator.py
-
-Expected result:
-
-- Generated feature and step-definition files in tests/.
-- Pytest execution logs.
-- Exit code and terminal message indicating pass/fail/bug classification.
+- External model availability/overload can still cause retries (provider-level).
+  The pipeline is resilient, but long runs can still consume retry budget.
 
 
 ====================================================================
-17) FINAL NOTE
+14) SECURITY / HYGIENE NOTE
 ====================================================================
 
-This system already demonstrates strong autonomous QA capabilities:
-
-- Requirement-to-test translation.
-- Deterministic feedback loop.
-- Automated correction cycles.
-- Traceability validation.
-
-With a focused hardening pass (security + structured outputs + packaging), it can
-evolve from a successful prototype into a robust production automation component.
-
+If any credentials/tokens were exposed in terminal output or logs:
+- Rotate Jira API key and any cloud credentials immediately.
+- Ensure secrets are stored only in secure env management.
+- Keep .env excluded from version control.

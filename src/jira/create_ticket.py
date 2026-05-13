@@ -19,13 +19,19 @@ def _jira_client() -> JIRA:
 
 
 @tool
-def create_mock_ticket(summary: str, description: str) -> dict[str, Any]:
-    """Create a Jira ticket, or fallback to a mock response if Jira is unavailable."""
-    project_key = os.getenv("JIRA_PROJECT_KEY", "QA")
+def create_mock_ticket(
+    summary: str,
+    description: str,
+    project_key: str | None = None,
+) -> dict[str, Any]:
+    """Create a Jira ticket and fail fast if Jira is unavailable."""
+    resolved_project_key = (project_key or os.getenv("JIRA_PROJECT_KEY", "")).strip()
+    if not resolved_project_key:
+        raise ValueError("Missing Jira project key. Set JIRA_PROJECT_KEY or pass project_key explicitly.")
     try:
         client = _jira_client()
         issue = client.create_issue(
-            project=project_key,
+            project=resolved_project_key,
             summary=summary,
             description=description,
             issuetype={"name": "Task"},
@@ -37,10 +43,6 @@ def create_mock_ticket(summary: str, description: str) -> dict[str, Any]:
             "description": description,
         }
     except Exception as exc:  # pragma: no cover - depends on external Jira
-        return {
-            "mode": "mock",
-            "issue_id": "MOCK-123",
-            "summary": summary,
-            "description": description,
-            "note": f"Jira unavailable, using mock ticket. reason={exc}",
-        }
+        raise ConnectionError(
+            f"Failed to create Jira ticket in project '{resolved_project_key}': {exc}"
+        ) from exc

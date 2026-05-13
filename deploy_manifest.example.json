@@ -1,0 +1,15 @@
+{
+  "account_id": "123456789012",
+  "region": "us-east-1",
+  "stack_name": "FannieAwsProjectStack",
+  "commit_sha": "replace-with-git-sha",
+  "api_base_url": "https://example.execute-api.us-east-1.amazonaws.com/prod",
+  "input_bucket": "fannie-input-bucket",
+  "output_bucket": "fannie-output-bucket",
+  "risk_job_table": "RiskJobTable",
+  "result_index_table": "ResultIndexTable",
+  "processing_queue_url": "https://sqs.us-east-1.amazonaws.com/123456789012/RiskProcessingQueue",
+  "glue_database": "fannie_collateral_analytics",
+  "glue_raw_table": "raw_property_collateral_tapes",
+  "glue_crawler_name": "fannie-collateral-results-crawler"
+}

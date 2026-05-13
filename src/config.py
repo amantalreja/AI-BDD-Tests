@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
+import boto3
+from botocore.config import Config
 from dotenv import load_dotenv
-from anthropic import Anthropic
-from strands.models.anthropic import AnthropicModel
+from strands.models.bedrock import BedrockModel
 
 load_dotenv()
 LOGGER = logging.getLogger(__name__)
@@ -15,6 +17,8 @@ LOGGER = logging.getLogger(__name__)
 
 def _resolve_anthropic_model_id(api_key: str, requested_model_id: str) -> str:
     """Resolve to an available Anthropic model, preferring the requested id."""
+    from anthropic import Anthropic
+
     allow_fallback = os.getenv("ANTHROPIC_ALLOW_MODEL_FALLBACK", "true").lower() == "true"
     if not allow_fallback:
         return requested_model_id
@@ -58,8 +62,37 @@ def _resolve_anthropic_model_id(api_key: str, requested_model_id: str) -> str:
     return requested_model_id
 
 
-def build_llm_model() -> AnthropicModel:
-    """Create an Anthropic Claude model instance for Strands agents."""
+def build_llm_model() -> Any:
+    """Create a model instance for Strands agents (Bedrock or Anthropic)."""
+    provider = os.getenv("LLM_PROVIDER", "bedrock").strip().lower()
+
+    if provider == "bedrock":
+        region = (
+            os.getenv("BEDROCK_REGION")
+            or os.getenv("AWS_REGION")
+            or os.getenv("AWS_DEFAULT_REGION")
+            or "us-east-1"
+        )
+        model_id = os.getenv("BEDROCK_MODEL_ID", "amazon.nova-pro-v1:0")
+        max_tokens = int(os.getenv("BEDROCK_MAX_TOKENS", "8192"))
+        context_window_limit = int(os.getenv("BEDROCK_CONTEXT_WINDOW_LIMIT", "160000"))
+        read_timeout = int(os.getenv("BEDROCK_READ_TIMEOUT_SECONDS", "300"))
+        connect_timeout = int(os.getenv("BEDROCK_CONNECT_TIMEOUT_SECONDS", "30"))
+        session = boto3.Session(region_name=region)
+        return BedrockModel(
+            model_id=model_id,
+            boto_session=session,
+            boto_client_config=Config(read_timeout=read_timeout, connect_timeout=connect_timeout),
+            temperature=0.1,
+            max_tokens=max_tokens,
+            context_window_limit=context_window_limit,
+        )
+
+    if provider != "anthropic":
+        raise ValueError(f"Unsupported LLM_PROVIDER '{provider}'. Expected 'bedrock' or 'anthropic'.")
+
+    from strands.models.anthropic import AnthropicModel
+
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         raise ValueError("Missing ANTHROPIC_API_KEY in environment.")
